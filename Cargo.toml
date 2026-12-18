@@ -9,7 +9,7 @@ lto = true
 codegen-units = 1
 
 [dependencies]
-solstrale = { git = "https://github.com/DanielPettersson/solstrale-rust", rev = "709b8d4bdb81afd2ff5e9ce49dd818dba121c07a" }
+solstrale = { git = "https://github.com/DanielPettersson/solstrale-rust", rev = "0bd7b5f07ff59d0350d3e9f6d90357e644aac112" }
 eframe = { version = "0.37.0", features = ["persistence", "wayland", "wgpu"] }
 egui = "0.37.0"
 egui-file-dialog = "0.16.0"
