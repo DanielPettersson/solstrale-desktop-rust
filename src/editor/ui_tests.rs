@@ -325,7 +325,10 @@ fn dragging_a_row_moves_the_hittable() {
     // Past the drag threshold, which is when the drop zones appear
     h.hover_at(from + egui::vec2(0., -30.));
     h.run();
-    let target = h.get_by_label("Quad  at 555, 0, 0").rect().center_top() - egui::vec2(0., 3.);
+    // Middle of the 6 px drop zone above the first row
+    let gap = h.ctx.global_style().spacing.item_spacing.y;
+    let target =
+        h.get_by_label("Quad  at 555, 0, 0").rect().center_top() - egui::vec2(0., gap + 3.);
     h.hover_at(target);
     h.run();
     h.drop_at(target);
