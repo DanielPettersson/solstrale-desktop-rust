@@ -4081,7 +4081,7 @@ dependencies = [
 [[package]]
 name = "solstrale"
 version = "0.6.0"
-source = "git+https://github.com/DanielPettersson/solstrale-rust?rev=0bd7b5f07ff59d0350d3e9f6d90357e644aac112#0bd7b5f07ff59d0350d3e9f6d90357e644aac112"
+source = "git+https://github.com/DanielPettersson/solstrale-rust?rev=9f1fc99fc0eabdbac3e7e50d6831aab89f51aedf#9f1fc99fc0eabdbac3e7e50d6831aab89f51aedf"
 dependencies = [
  "bytemuck",
  "derive_more",
@@ -4114,6 +4114,7 @@ dependencies = [
  "pollster",
  "serde",
  "solstrale",
+ "winit",
  "yaml_serde",
 ]
 

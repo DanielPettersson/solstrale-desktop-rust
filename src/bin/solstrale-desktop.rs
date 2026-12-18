@@ -6,14 +6,19 @@ use eframe::egui::{
     ViewportBuilder, ViewportCommand, Visuals,
 };
 use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew};
-use eframe::{App, Frame, NativeOptions, Storage, egui, icon_data, run_native};
+use eframe::{App, Frame, NativeOptions, Storage, UserEvent, create_native, egui, icon_data};
 use egui::{CentralPanel, ScrollArea, Window};
 use egui_file_dialog::{DialogState, FileDialog};
 use hhmmss::Hhmmss;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Instant;
+use winit::application::ApplicationHandler;
+use winit::event::{DeviceEvent, DeviceId, StartCause, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::window::WindowId;
 
+use solstrale::util::submit_gate::hold_submissions;
 use solstrale_desktop_rust::document::Document;
 use solstrale_desktop_rust::editor::asset_picker::AssetPicker;
 use solstrale_desktop_rust::editor::inspector::{ViewRequest, inspector};
@@ -51,11 +56,67 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
 
-    run_native(
+    let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;
+    let mut app = HoldSubmissions(create_native(
         "Solstrale",
         native_options,
         Box::new(|cc| Ok(Box::new(SolstraleApp::new(cc)))),
-    )
+        &event_loop,
+    ));
+    event_loop.run_app(&mut app)?;
+    Ok(())
+}
+
+/// Holds off the ray tracer's GPU submissions while eframe handles an event.
+/// Resizing or painting may reconfigure the window surface, which fails with a
+/// validation error if the shared device gets work submitted meanwhile.
+struct HoldSubmissions<A>(A);
+
+impl<A: ApplicationHandler<UserEvent>> ApplicationHandler<UserEvent> for HoldSubmissions<A> {
+    fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
+        let _held = hold_submissions();
+        self.0.new_events(event_loop, cause);
+    }
+
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        let _held = hold_submissions();
+        self.0.resumed(event_loop);
+    }
+
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
+        let _held = hold_submissions();
+        self.0.user_event(event_loop, event);
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        let _held = hold_submissions();
+        self.0.window_event(event_loop, id, event);
+    }
+
+    fn device_event(&mut self, event_loop: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
+        let _held = hold_submissions();
+        self.0.device_event(event_loop, id, event);
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let _held = hold_submissions();
+        self.0.about_to_wait(event_loop);
+    }
+
+    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+        let _held = hold_submissions();
+        self.0.suspended(event_loop);
+    }
+
+    fn exiting(&mut self, event_loop: &ActiveEventLoop) {
+        let _held = hold_submissions();
+        self.0.exiting(event_loop);
+    }
+
+    fn memory_warning(&mut self, event_loop: &ActiveEventLoop) {
+        let _held = hold_submissions();
+        self.0.memory_warning(event_loop);
+    }
 }
 
 /// Something that would discard unsaved changes
