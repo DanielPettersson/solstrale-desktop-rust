@@ -23,7 +23,7 @@ use solstrale_desktop_rust::document::Document;
 use solstrale_desktop_rust::editor::asset_picker::AssetPicker;
 use solstrale_desktop_rust::editor::inspector::{ViewRequest, inspector};
 use solstrale_desktop_rust::editor::outline::{ERROR_COLOR, OutlineCx, Selection, apply, outline};
-use solstrale_desktop_rust::keyboard::is_ctrl_s;
+use solstrale_desktop_rust::keyboard::{is_ctrl_b, is_ctrl_s};
 use solstrale_desktop_rust::render_output::render_output;
 use solstrale_desktop_rust::{
     ErrorInfo, RenderControl, RenderedImage, SLOW_BUILD, device_descriptor, help, load_scene,
@@ -141,6 +141,8 @@ struct SolstraleApp {
     /// Scene text from the last session that could not be loaded, kept in storage
     unparsed_scene: Option<String>,
     show_help: bool,
+    /// Whether the outline and inspector are shown
+    sidebar_open: bool,
     dark_mode: bool,
     title: String,
     /// The value of frameIndex shown
@@ -172,6 +174,7 @@ impl SolstraleApp {
         let mut unparsed_scene = None;
         let mut frame_index = 0;
         let mut frame_count = 100;
+        let mut sidebar_open = true;
 
         if let Some(storage) = ctx.storage {
             if let Some(value) = storage.get_string("dark_mode") {
@@ -199,6 +202,7 @@ impl SolstraleApp {
                     .and_then(|v| v.parse::<usize>().ok())
             };
             frame_count = number("frame_count").unwrap_or(frame_count).max(1);
+            sidebar_open = storage.get_string("sidebar_open").as_deref() != Some("false");
             frame_index = number("frame_index").unwrap_or(0).min(frame_count - 1);
         }
 
@@ -235,6 +239,7 @@ impl SolstraleApp {
             after_save: None,
             unparsed_scene,
             show_help: false,
+            sidebar_open,
             dark_mode: dark_mode.unwrap_or(false),
             title: String::new(),
             frame_index,
@@ -444,6 +449,13 @@ impl SolstraleApp {
                 }
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui
+                        .selectable_label(self.sidebar_open, "◨ Sidebar")
+                        .on_hover_text("Show or hide the outline and inspector (Ctrl+B)")
+                        .clicked()
+                    {
+                        self.sidebar_open = !self.sidebar_open;
+                    }
                     if ui.checkbox(&mut self.dark_mode, "Dark mode").changed() {
                         ctx.set_visuals(if self.dark_mode {
                             Visuals::dark()
@@ -484,6 +496,7 @@ impl SolstraleApp {
                             && let Some(selection) = &err.selection
                         {
                             self.selection = selection.clone();
+                            self.sidebar_open = true;
                         }
                     }
                     ui.horizontal(|ui| {
@@ -545,79 +558,86 @@ impl SolstraleApp {
         ui.separator();
     }
 
-    fn outline_panel(&mut self, ui: &mut Ui) {
-        Panel::left("outline-panel")
-            .min_size(220.)
-            .default_size(260.)
-            .show(ui, |ui| {
+    /// The outline above the inspector
+    fn sidebar(&mut self, ui: &mut Ui) {
+        let mut open = self.sidebar_open;
+        Panel::right("sidebar")
+            .min_size(320.)
+            .default_size(380.)
+            .show_collapsible(ui, &mut open, |ui| {
+                Panel::top("outline-panel")
+                    .min_size(80.)
+                    .default_size(260.)
+                    .frame(egui::Frame::new().inner_margin(Margin::symmetric(0, 4)))
+                    .show(ui, |ui| self.outline(ui));
                 ui.add_space(4.);
-                ScrollArea::vertical().show(ui, |ui| {
-                    let scene_variables: BTreeSet<String> = self
-                        .doc
-                        .scene
-                        .variables
-                        .0
-                        .iter()
-                        .map(|(n, _)| n.clone())
-                        .collect();
-                    let error = self
-                        .render_control
-                        .render_error
-                        .as_ref()
-                        .and_then(|e| e.selection.as_ref());
-                    let mut cx = OutlineCx {
-                        selection: &mut self.selection,
-                        error,
-                        scene_variables: &scene_variables,
-                        ops: Vec::new(),
-                    };
-                    outline(ui, &self.doc.scene, &mut cx);
-                    let ops = cx.ops;
-                    for op in ops {
-                        if let Some(selection) = apply(&mut self.doc.scene.world, op) {
-                            self.selection = selection;
-                        }
-                        self.edited();
-                    }
-                });
+                self.inspector(ui);
             });
+        // Dragged closed or open
+        self.sidebar_open = open;
     }
 
-    fn inspector_panel(&mut self, ui: &mut Ui) {
-        Panel::right("inspector-panel")
-            .min_size(430.)
-            .default_size(500.)
-            .show(ui, |ui| {
-                ui.add_space(4.);
-                // Vertical only: the inspector fits its content to the width
-                ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                    let mut view_request = None;
-                    if inspector(
-                        ui,
+    fn outline(&mut self, ui: &mut Ui) {
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            let scene_variables: BTreeSet<String> = self
+                .doc
+                .scene
+                .variables
+                .0
+                .iter()
+                .map(|(n, _)| n.clone())
+                .collect();
+            let error = self
+                .render_control
+                .render_error
+                .as_ref()
+                .and_then(|e| e.selection.as_ref());
+            let mut cx = OutlineCx {
+                selection: &mut self.selection,
+                error,
+                scene_variables: &scene_variables,
+                ops: Vec::new(),
+            };
+            outline(ui, &self.doc.scene, &mut cx);
+            let ops = cx.ops;
+            for op in ops {
+                if let Some(selection) = apply(&mut self.doc.scene.world, op) {
+                    self.selection = selection;
+                }
+                self.edited();
+            }
+        });
+    }
+
+    fn inspector(&mut self, ui: &mut Ui) {
+        // Vertical only: the inspector fits its content to the width
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            let mut view_request = None;
+            if inspector(
+                ui,
+                &mut self.doc.scene,
+                &self.selection,
+                self.frame_index,
+                &mut self.assets,
+                self.render_control.view_moved(),
+                &mut view_request,
+            ) {
+                self.edited();
+            }
+            match view_request {
+                Some(ViewRequest::Reset) => self.render_control.reset_view(),
+                Some(ViewRequest::UseView)
+                    if self.render_control.write_view_to_camera(
                         &mut self.doc.scene,
-                        &self.selection,
                         self.frame_index,
-                        &mut self.assets,
-                        self.render_control.view_moved(),
-                        &mut view_request,
-                    ) {
-                        self.edited();
-                    }
-                    match view_request {
-                        Some(ViewRequest::Reset) => self.render_control.reset_view(),
-                        Some(ViewRequest::UseView)
-                            if self.render_control.write_view_to_camera(
-                                &mut self.doc.scene,
-                                self.frame_index,
-                                true,
-                            ) =>
-                        {
-                            self.doc.dirty = true;
-                        }
-                        _ => {}
-                    }
-                });
-            });
+                        true,
+                    ) =>
+                {
+                    self.doc.dirty = true;
+                }
+                _ => {}
+            }
+        });
     }
 }
 
@@ -631,13 +651,15 @@ impl App for SolstraleApp {
         if is_ctrl_s(ui) {
             self.save();
         }
+        if is_ctrl_b(ui) {
+            self.sidebar_open = !self.sidebar_open;
+        }
 
         self.top_panel(ui);
         self.handle_dialogs(ctx);
         self.unsaved_changes_modal(ctx);
         self.bottom_panel(ui);
-        self.outline_panel(ui);
-        self.inspector_panel(ui);
+        self.sidebar(ui);
 
         CentralPanel::default()
             .frame(egui::Frame {
@@ -735,6 +757,7 @@ impl App for SolstraleApp {
         storage.set_string("scene_dirty", self.doc.dirty.to_string());
         storage.set_string("frame_index", self.frame_index.to_string());
         storage.set_string("frame_count", self.frame_count.to_string());
+        storage.set_string("sidebar_open", self.sidebar_open.to_string());
         if let Some(yaml) = &self.unparsed_scene {
             storage.set_string("scene_yaml_unparsed", yaml.clone());
         }

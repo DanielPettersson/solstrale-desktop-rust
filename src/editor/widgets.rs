@@ -69,6 +69,17 @@ pub fn num_edit(ui: &mut Ui, num: &mut Num, cx: &EditCx) -> bool {
 /// A [`num_edit`] that can not be dragged or typed below `min`. An
 /// expression can still go below it, which its preview shows.
 pub fn num_edit_min(ui: &mut Ui, num: &mut Num, cx: &EditCx, min: f64) -> bool {
+    num_edit_impl(ui, num, cx, min, None)
+}
+
+/// `drag_width` sizes a plain number's field, which otherwise fits its value
+fn num_edit_impl(
+    ui: &mut Ui,
+    num: &mut Num,
+    cx: &EditCx,
+    min: f64,
+    drag_width: Option<f32>,
+) -> bool {
     let id = ui.auto_id_with("num");
     let mut changed = false;
     ui.horizontal(|ui| {
@@ -76,17 +87,18 @@ pub fn num_edit_min(ui: &mut Ui, num: &mut Num, cx: &EditCx, min: f64) -> bool {
         match num {
             Num::Lit(v) => {
                 let speed = (v.abs() * 0.01).max(0.01);
-                changed |= ui
-                    .add(
-                        DragValue::new(v)
-                            .speed(speed)
-                            .max_decimals(6)
-                            .range(min..=f64::INFINITY)
-                            // Only what is dragged or typed, so showing a
-                            // scene never changes it
-                            .clamp_existing_to_range(false),
-                    )
-                    .changed();
+                let drag = DragValue::new(v)
+                    .speed(speed)
+                    .max_decimals(6)
+                    .range(min..=f64::INFINITY)
+                    // Only what is dragged or typed, so showing a
+                    // scene never changes it
+                    .clamp_existing_to_range(false);
+                let response = match drag_width {
+                    Some(w) => ui.add_sized([w, ui.spacing().interact_size.y], drag),
+                    None => ui.add(drag),
+                };
+                changed |= response.changed();
             }
             Num::Expr(e) => {
                 let src = e.src().to_string();
@@ -150,28 +162,59 @@ fn round_for_display(v: f64) -> f64 {
     (v * 1e4).round() / 1e4
 }
 
-/// Width three plain numbers side by side need
-const TRIPLE_WIDTH: f32 = 270.;
+/// Narrowest a plain number's field in a [`triple_edit`] gets
+const DRAG_MIN_WIDTH: f32 = 40.;
+/// Room for the ƒx toggle after a field
+const FX_WIDTH: f32 = 26.;
+/// Room for the component label and the ƒx toggle around a field
+const COMPONENT_EXTRA_WIDTH: f32 = FX_WIDTH + 10.;
 
-/// Three numbers side by side, or one per line when they do not fit, which an
-/// expression never does
+/// Width three numbers need to go side by side, or nothing when they go one
+/// per line anyway
+pub fn triple_width(ui: &Ui, nums: [&Num; 3]) -> f32 {
+    if nums.iter().any(|n| matches!(n, Num::Expr(_))) {
+        0.
+    } else {
+        3. * (DRAG_MIN_WIDTH + COMPONENT_EXTRA_WIDTH) + 2. * ui.spacing().item_spacing.x
+    }
+}
+
+/// Width a [`rgb_edit`] needs to have its numbers side by side
+pub fn rgb_width(ui: &Ui, rgb: &Rgb) -> f32 {
+    match triple_width(ui, [&rgb.r, &rgb.g, &rgb.b]) {
+        0. => 0.,
+        w => w + ui.spacing().interact_size.x + ui.spacing().item_spacing.x,
+    }
+}
+
+/// Three numbers side by side, sharing the width, or one per line when they
+/// do not fit, which an expression never does
 fn triple_edit(ui: &mut Ui, nums: [&mut Num; 3], labels: [&str; 3], cx: &EditCx, min: f64) -> bool {
-    let vertical =
-        ui.available_width() < TRIPLE_WIDTH || nums.iter().any(|n| matches!(n, Num::Expr(_)));
+    let needed = triple_width(ui, [&*nums[0], &*nums[1], &*nums[2]]);
     let mut changed = false;
-    let components = |ui: &mut Ui| {
+    if needed == 0. || ui.available_width() < needed {
+        ui.vertical(|ui| {
+            for (n, l) in nums.into_iter().zip(labels) {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(l).weak().small());
+                    changed |= num_edit_min(ui, n, cx, min);
+                });
+            }
+        });
+        return changed;
+    }
+    let spacing = ui.spacing().item_spacing.x;
+    let cell = (ui.available_width() - 2. * spacing) / 3.;
+    ui.horizontal(|ui| {
         for (n, l) in nums.into_iter().zip(labels) {
-            ui.horizontal(|ui| {
+            ui.allocate_ui(egui::vec2(cell, ui.spacing().interact_size.y), |ui| {
+                ui.spacing_mut().item_spacing.x = 2.;
                 ui.label(RichText::new(l).weak().small());
-                changed |= num_edit_min(ui, n, cx, min);
+                let width = ui.available_width() - FX_WIDTH;
+                changed |= num_edit_impl(ui, n, cx, min, Some(width.max(DRAG_MIN_WIDTH)));
             });
         }
-    };
-    if vertical {
-        ui.vertical(components);
-    } else {
-        ui.horizontal(components);
-    }
+    });
     changed
 }
 
@@ -217,7 +260,8 @@ pub fn path_edit(ui: &mut Ui, path: &mut String, kind: AssetKind, cx: &mut EditC
         changed |= ui
             .add(
                 TextEdit::singleline(path)
-                    .desired_width((ui.available_width() - 30.).clamp(40., 220.)),
+                    // Leaves room for the … button
+                    .desired_width((ui.available_width() - 40.).clamp(40., 220.)),
             )
             .changed();
         if ui.button("…").on_hover_text("Choose a file").clicked() {
@@ -235,10 +279,11 @@ pub fn path_edit(ui: &mut Ui, path: &mut String, kind: AssetKind, cx: &mut EditC
 pub fn name_edit(
     ui: &mut Ui,
     name: &mut String,
+    width: f32,
     validate: impl Fn(&str) -> Result<(), String>,
 ) -> bool {
     let id = ui.auto_id_with("name");
-    match buffered_text(ui, id, name, 80., validate) {
+    match buffered_text(ui, id, name, width, validate) {
         Some(text) => {
             *name = text;
             true

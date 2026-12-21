@@ -57,8 +57,8 @@ A desktop UI for the [Solstråle path tracer](https://github.com/DanielPettersso
 *   **Pan:** Right-click and drag.
 *   **Zoom:** Scroll wheel.
 *   **Camera:** Moving the view moves the scene's camera. When the camera's position is an expression only the view moves, and the camera's inspector offers to reset the view or replace the expressions with it.
-*   **Edit Scene:** Select a part of the scene in the outline on the left and change it in the inspector on the right. Add hittables with +, right click one to duplicate, move, wrap in a repeat or delete it, and drag to reorder. Help > How to use has the details. An edit goes to the running render as it is made, and only the part of the scene it changed is built again.
-*   **Shortcuts:** Ctrl+S saves the scene, Ctrl+R restarts the render.
+*   **Edit Scene:** Select a part of the scene in the outline at the top of the sidebar and change it in the inspector below it. Add hittables with +, next to World or a repeat, right click one to duplicate, move, wrap in a repeat or delete it, and drag to reorder. Help > How to use has the details. An edit goes to the running render as it is made, and only the part of the scene it changed is built again.
+*   **Shortcuts:** Ctrl+S saves the scene, Ctrl+R restarts the render, Ctrl+B hides or shows the sidebar.
 
 ## Scene Files
 

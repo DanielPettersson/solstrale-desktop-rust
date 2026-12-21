@@ -288,14 +288,18 @@ pub fn outline(ui: &mut Ui, scene: &Scene, cx: &mut OutlineCx) {
         if cx.error == Some(&sel) {
             text = text.color(ERROR_COLOR);
         }
-        if ui.selectable_label(selected, text).clicked() {
+        let button =
+            egui::Button::selectable(selected, text).min_size(egui::vec2(ui.available_width(), 0.));
+        if ui.add(button).clicked() {
             *cx.selection = sel;
         }
     }
     ui.separator();
     ui.horizontal(|ui| {
         ui.label(RichText::new("World").strong());
-        add_menu(ui, &[], cx);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            add_menu(ui, &[], cx);
+        });
     });
     if scene.world.is_empty() {
         ui.label(RichText::new("Empty, add a hittable with +").weak());
@@ -305,20 +309,29 @@ pub fn outline(ui: &mut Ui, scene: &Scene, cx: &mut OutlineCx) {
     drop_zone(ui, &[], scene.world.len(), cx);
 }
 
+/// Room for an [`add_menu`] at the end of a row
+const ADD_WIDTH: f32 = 28.;
+
 fn add_menu(ui: &mut Ui, parent: &[usize], cx: &mut OutlineCx) {
-    ui.menu_button("+", |ui| {
-        for (i, name) in Hittable::variants().iter().enumerate() {
-            if ui.button(label_for(name)).clicked() {
-                cx.ops.push(TreeOp::Add {
-                    parent: parent.to_vec(),
-                    hittable: Box::new(Hittable::default_variant(i)),
-                });
-                ui.close();
-            }
+    ui.menu_button("+", |ui| add_items(ui, parent, cx))
+        .response
+        .on_hover_text(if parent.is_empty() {
+            "Add a hittable"
+        } else {
+            "Add a hittable to the repeat"
+        });
+}
+
+fn add_items(ui: &mut Ui, parent: &[usize], cx: &mut OutlineCx) {
+    for (i, name) in Hittable::variants().iter().enumerate() {
+        if ui.button(label_for(name)).clicked() {
+            cx.ops.push(TreeOp::Add {
+                parent: parent.to_vec(),
+                hittable: Box::new(Hittable::default_variant(i)),
+            });
+            ui.close();
         }
-    })
-    .response
-    .on_hover_text("Add a hittable");
+    }
 }
 
 fn list(
@@ -335,21 +348,34 @@ fn list(
             Hittable::Repeat(r) => {
                 let id = Id::unique("outline").with(&path);
                 CollapsingState::load_with_default_open(ui.ctx(), id, true)
-                    .show_header(ui, |ui| row(ui, h, &path, items.len(), taken, cx))
+                    .show_header(ui, |ui| {
+                        let width = ui.available_width() - ADD_WIDTH;
+                        row(ui, h, &path, items.len(), taken, width, cx);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            add_menu(ui, &path, cx);
+                        });
+                    })
                     .body(|ui| {
                         let added = taken.insert(r.variable.clone());
                         list(ui, &r.world, &path, taken, cx);
                         drop_zone(ui, &path, r.world.len(), cx);
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("Add to repeat").weak());
-                            add_menu(ui, &path, cx);
-                        });
+                        if r.world.is_empty() {
+                            ui.label(RichText::new("Empty, add a hittable with +").weak());
+                        }
                         if added {
                             taken.remove(&r.variable);
                         }
                     });
             }
-            _ => row(ui, h, &path, items.len(), taken, cx),
+            // Level with the text of repeats, after their collapse button
+            _ => {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.;
+                    ui.add_space(ui.spacing().indent);
+                    let width = ui.available_width();
+                    row(ui, h, &path, items.len(), taken, width, cx);
+                });
+            }
         }
     }
 }
@@ -383,27 +409,53 @@ fn drop_zone(ui: &mut Ui, parent: &[usize], index: usize, cx: &mut OutlineCx) {
     }
 }
 
+/// The summary with the kind of hittable stronger than the rest
+fn summary_text(ui: &Ui, h: &Hittable, has_error: bool) -> egui::WidgetText {
+    let text = summary(h);
+    let (kind, rest) = text
+        .split_once("  ")
+        .map_or((text.as_str(), None), |(k, r)| (k, Some(r)));
+    let style = ui.style();
+    let mut job = egui::text::LayoutJob::default();
+    let mut append = |t: RichText| {
+        let t = if has_error { t.color(ERROR_COLOR) } else { t };
+        t.append_to(
+            &mut job,
+            style,
+            egui::FontSelection::Default,
+            egui::Align::Center,
+        );
+    };
+    append(RichText::new(kind));
+    if let Some(rest) = rest {
+        append(RichText::new(format!("  {}", rest)).weak());
+    }
+    job.into()
+}
+
 fn row(
     ui: &mut Ui,
     h: &Hittable,
     path: &[usize],
     siblings: usize,
     taken: &BTreeSet<String>,
+    width: f32,
     cx: &mut OutlineCx,
 ) {
     let this = Selection::Hittable(path.to_vec());
     let selected = *cx.selection == this;
     let has_error = cx.error == Some(&this);
-    let mut text = RichText::new(summary(h));
-    if has_error {
-        text = text.color(ERROR_COLOR);
-    }
     // The row is both clicked to select and dragged to move, which a
     // separate drag source over it would not allow
     let response = ui.add(
-        egui::Button::selectable(selected, text)
-            .truncate()
-            .sense(egui::Sense::click_and_drag()),
+        // Grows after the text, to keep it at the left of the wide button
+        egui::Button::selectable(
+            selected,
+            (summary_text(ui, h, has_error), egui::Atom::grow()),
+        )
+        .truncate()
+        .min_size(egui::vec2(width, 0.))
+        .sense(egui::Sense::click_and_drag()),
     );
     response.dnd_set_drag_payload(DragPath(path.to_vec()));
     if response.dragged() {
@@ -423,9 +475,15 @@ fn row(
         response
             .clone()
             .on_hover_text("The render error is in here");
+    } else if !response.dragged() {
+        response.clone().on_hover_text(summary(h));
     }
     let i = *path.last().expect("rows have a path");
     response.context_menu(|ui| {
+        if let Hittable::Repeat(_) = h {
+            ui.menu_button("Add inside", |ui| add_items(ui, path, cx));
+            ui.separator();
+        }
         let mut op = |ui: &mut Ui, label: &str, enabled: bool, op: TreeOp| {
             if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
                 cx.ops.push(op);

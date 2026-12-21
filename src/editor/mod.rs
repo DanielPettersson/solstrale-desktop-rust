@@ -69,6 +69,28 @@ pub fn block_row(ui: &mut Ui, label: &str, help: &str, add: impl FnOnce(&mut Ui)
     row_impl(ui, label, help, true, add)
 }
 
+/// A [`row`] for a value that needs `min_width`, which goes under its label,
+/// at the full width, when there is less than that beside it.
+pub fn wide_row(
+    ui: &mut Ui,
+    label: &str,
+    help: &str,
+    min_width: f32,
+    add: impl FnOnce(&mut Ui) -> bool,
+) -> bool {
+    let beside = ui.available_width() - label_width(ui) - ui.spacing().item_spacing.x;
+    if beside >= min_width {
+        return row(ui, label, help, add);
+    }
+    ui.label(label).on_hover_text(help);
+    ui.push_id(label, add).inner
+}
+
+/// Width of the label column of a [`row`]
+pub fn label_width(ui: &Ui) -> f32 {
+    LABEL_WIDTH.min(ui.available_width() * 0.35)
+}
+
 fn row_impl(
     ui: &mut Ui,
     label: &str,
@@ -77,11 +99,15 @@ fn row_impl(
     add: impl FnOnce(&mut Ui) -> bool,
 ) -> bool {
     if block {
-        ui.label(label).on_hover_text(help);
-        return ui.push_id(label, |ui| ui.indent("block", add).inner).inner;
+        let section = egui::CollapsingHeader::new(label)
+            .id_salt(label)
+            .default_open(true)
+            .show(ui, add);
+        section.header_response.on_hover_text(help);
+        return section.body_returned.unwrap_or(false);
     }
     ui.horizontal_top(|ui| {
-        let label_width = LABEL_WIDTH.min(ui.available_width() * 0.35);
+        let label_width = label_width(ui);
         ui.allocate_ui_with_layout(
             egui::vec2(label_width, 0.),
             egui::Layout::top_down(egui::Align::Min),
@@ -117,6 +143,35 @@ pub fn default_row<T: Clone + PartialEq>(
     edit: impl FnOnce(&mut Ui, &mut T) -> bool,
 ) -> bool {
     default_row_impl(ui, label, help, false, value, default, edit)
+}
+
+/// A [`wide_row`] for a value the renderer has a default for, as in [`default_row`]
+pub fn default_wide_row<T: Clone + PartialEq>(
+    ui: &mut Ui,
+    label: &str,
+    help: &str,
+    min_width: f32,
+    value: &mut Option<T>,
+    default: T,
+    edit: impl FnOnce(&mut Ui, &mut T) -> bool,
+) -> bool {
+    let mut v = value.clone().unwrap_or_else(|| default.clone());
+    let changed = wide_row(ui, label, help, min_width, |ui| {
+        ui.vertical(|ui| edit(ui, &mut v)).inner
+    });
+    if changed {
+        store_unless_default(value, v, &default);
+    }
+    changed
+}
+
+/// The title of what the inspector shows, with `right` at its right end
+pub fn header(ui: &mut Ui, title: &str, right: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        ui.heading(title);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), right);
+    });
+    ui.separator();
 }
 
 /// A [`default_row`] laid out as a [`block_row`]

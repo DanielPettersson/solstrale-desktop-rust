@@ -12,9 +12,11 @@ pub fn show(ui: &mut Ui) {
     section(
         ui,
         "Editing",
-        "Select a part of the scene in the outline to the left and change it in the inspector to the right. \
-         Add hittables with +, and right click one for more, like duplicating or wrapping it in a repeat. \
-         Drag hittables in the outline to reorder them. Hover a label in the inspector for what it does.",
+        "Select a part of the scene in the outline at the top of the sidebar and change it in the inspector below it. \
+         Add hittables with + next to World, or next to a repeat to add them to it, \
+         and right click one for more, like duplicating or wrapping it in a repeat. \
+         Drag hittables in the outline to reorder them. Hover a label in the inspector for what it does. \
+         Ctrl+B hides the sidebar to give the render the whole window.",
     );
     section(
         ui,

@@ -3,9 +3,10 @@
 use eframe::egui::{self, DragValue, Ui};
 
 use crate::editor::asset_picker::AssetKind;
-use crate::editor::widgets::{num_edit, path_edit, pos_edit, rgb_edit};
+use crate::editor::widgets::{num_edit, path_edit, pos_edit, rgb_edit, rgb_width, triple_width};
 use crate::editor::{
-    EditCx, block_row, default_block_row, default_row, form, list_edit, opt_row, row, variant_combo,
+    EditCx, block_row, default_block_row, default_row, default_wide_row, form, label_for,
+    list_edit, opt_row, row, variant_combo, wide_row,
 };
 use crate::model::blend::Blend;
 use crate::model::bloom_post_processor::BloomPostProcessor;
@@ -23,6 +24,7 @@ use crate::model::metal::Metal;
 use crate::model::normal_texture::NormalTexture;
 use crate::model::num::Num;
 use crate::model::obj_model::ObjModel;
+use crate::model::one_of::OneOf;
 use crate::model::plastic::Plastic;
 use crate::model::pos::Pos;
 use crate::model::post_processor::PostProcessor;
@@ -61,7 +63,8 @@ fn default_num_row(
 }
 
 fn pos_row(ui: &mut Ui, label: &str, help: &str, p: &mut Pos, cx: &EditCx) -> bool {
-    row(ui, label, help, |ui| pos_edit(ui, p, cx))
+    let width = triple_width(ui, [&p.x, &p.y, &p.z]);
+    wide_row(ui, label, help, width, |ui| pos_edit(ui, p, cx))
 }
 
 fn default_pos_row(
@@ -72,10 +75,14 @@ fn default_pos_row(
     default: Pos,
     cx: &EditCx,
 ) -> bool {
-    default_row(ui, label, help, p, default, |ui, p| pos_edit(ui, p, cx))
+    let shown = p.as_ref().unwrap_or(&default);
+    let width = triple_width(ui, [&shown.x, &shown.y, &shown.z]);
+    default_wide_row(ui, label, help, width, p, default, |ui, p| {
+        pos_edit(ui, p, cx)
+    })
 }
 
-fn default_rgb_row(
+pub(crate) fn default_rgb_row(
     ui: &mut Ui,
     label: &str,
     help: &str,
@@ -83,7 +90,10 @@ fn default_rgb_row(
     default: Rgb,
     cx: &EditCx,
 ) -> bool {
-    default_row(ui, label, help, c, default, |ui, c| rgb_edit(ui, c, cx))
+    let width = rgb_width(ui, c.as_ref().unwrap_or(&default));
+    default_wide_row(ui, label, help, width, c, default, |ui, c| {
+        rgb_edit(ui, c, cx)
+    })
 }
 
 fn default_texture_row(
@@ -126,26 +136,40 @@ fn transformations_row(ui: &mut Ui, t: &mut Vec<Transformation>, cx: &mut EditCx
     })
 }
 
+/// Switches the hittable's type, keeping what the types have in common
+pub fn type_menu(ui: &mut Ui, h: &mut Hittable) -> bool {
+    let current = h.variant_index();
+    let mut chosen = None;
+    ui.menu_button("Change type", |ui| {
+        for (i, name) in Hittable::variants().iter().enumerate() {
+            if ui
+                .add_enabled(i != current, egui::Button::new(label_for(name)))
+                .clicked()
+            {
+                chosen = Some(i);
+                ui.close();
+            }
+        }
+    });
+    let Some(i) = chosen else {
+        return false;
+    };
+    let before = h.clone();
+    *h = Hittable::default_variant(i);
+    carry_over(&before, h);
+    true
+}
+
+/// Edits all but the type, which [`type_menu`] does
 impl Edit for Hittable {
     fn edit(&mut self, ui: &mut Ui, cx: &mut EditCx) -> bool {
-        let mut changed = false;
-        ui.horizontal(|ui| {
-            ui.label("Type");
-            let before = self.clone();
-            if variant_combo(ui, self) {
-                carry_over(&before, self);
-                changed = true;
-            }
-        });
-        ui.add_space(4.);
-        changed
-            | match self {
-                Hittable::Sphere(s) => s.edit(ui, cx),
-                Hittable::Model(m) => m.edit(ui, cx),
-                Hittable::Quad(q) => q.edit(ui, cx),
-                Hittable::Box(b) => b.edit(ui, cx),
-                Hittable::Repeat(r) => r.edit(ui, cx),
-            }
+        match self {
+            Hittable::Sphere(s) => s.edit(ui, cx),
+            Hittable::Model(m) => m.edit(ui, cx),
+            Hittable::Quad(q) => q.edit(ui, cx),
+            Hittable::Box(b) => b.edit(ui, cx),
+            Hittable::Repeat(r) => r.edit(ui, cx),
+        }
     }
 }
 
@@ -296,6 +320,7 @@ impl Edit for Repeat {
                     crate::editor::widgets::name_edit(
                         ui,
                         &mut self.variable,
+                        80.,
                         crate::model::scope::check_name,
                     )
                 },
