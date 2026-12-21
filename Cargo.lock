@@ -4081,7 +4081,7 @@ dependencies = [
 [[package]]
 name = "solstrale"
 version = "0.6.0"
-source = "git+https://github.com/DanielPettersson/solstrale-rust?rev=9f1fc99fc0eabdbac3e7e50d6831aab89f51aedf#9f1fc99fc0eabdbac3e7e50d6831aab89f51aedf"
+source = "git+https://github.com/DanielPettersson/solstrale-rust?rev=bc10b8e8646b74ae6c8c4ad3a59b43439abb3691#bc10b8e8646b74ae6c8c4ad3a59b43439abb3691"
 dependencies = [
  "bytemuck",
  "derive_more",
