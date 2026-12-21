@@ -5,10 +5,12 @@ use std::collections::BTreeSet;
 use eframe::egui::{self, RichText, Ui};
 
 use crate::editor::asset_picker::AssetPicker;
+use crate::editor::model_ui::{default_rgb_row, type_menu};
 use crate::editor::outline::{Selection, enclosing_loops, get_mut};
 use crate::editor::widgets::{name_edit, num_edit};
-use crate::editor::{Edit, EditCx, default_row, form};
+use crate::editor::{Edit, EditCx, form, header, label_for, label_width};
 use crate::model::num::Num;
+use crate::model::one_of::OneOf;
 use crate::model::render_config::RenderConfig;
 use crate::model::rgb::Rgb;
 use crate::model::scene::Scene;
@@ -72,16 +74,15 @@ pub fn inspector(
 
     ui.push_id(selection, |ui| match selection {
         Selection::Scene => {
-            ui.heading("Scene");
-            ui.add_space(4.);
+            header(ui, "Scene", |_| {});
             let mut changed = form(ui, "scene", |ui| {
-                default_row(
+                default_rgb_row(
                     ui,
                     "Background",
                     "The color where a ray hits nothing",
                     &mut scene.background_color,
                     Rgb::new(0., 0., 0.),
-                    |ui, c| crate::editor::widgets::rgb_edit(ui, c, &cx),
+                    &cx,
                 )
             });
             ui.add_space(8.);
@@ -92,8 +93,7 @@ pub fn inspector(
             changed
         }
         Selection::Camera => {
-            ui.heading("Camera");
-            ui.add_space(4.);
+            header(ui, "Camera", |_| {});
             if view_moved {
                 egui::Frame::group(ui.style()).show(ui, |ui| {
                     ui.label(
@@ -122,8 +122,7 @@ pub fn inspector(
             scene.camera.edit(ui, &mut cx)
         }
         Selection::RenderConfig => {
-            ui.heading("Render configuration");
-            ui.add_space(4.);
+            header(ui, "Render configuration", |_| {});
             let mut config = scene.render_configuration.clone().unwrap_or_default();
             let changed = config.edit(ui, &mut cx);
             if changed {
@@ -133,7 +132,13 @@ pub fn inspector(
             changed
         }
         Selection::Hittable(path) => match get_mut(&mut scene.world, path) {
-            Some(h) => h.edit(ui, &mut cx),
+            Some(h) => {
+                let mut changed = false;
+                header(ui, &label_for(h.variant_name()), |ui| {
+                    changed = type_menu(ui, h);
+                });
+                changed | h.edit(ui, &mut cx)
+            }
             None => {
                 ui.label(RichText::new("Nothing selected").weak());
                 false
@@ -158,17 +163,16 @@ fn variables_edit(
     for (i, (name, value)) in vars.0.iter_mut().enumerate() {
         ui.push_id(i, |ui| {
             ui.horizontal(|ui| {
-                // First, as the value's width varies
-                if ui.small_button("✖").on_hover_text("Remove").clicked() {
-                    remove = Some(i);
-                }
+                // The ✖ button and the space before it
+                let remove_width = 30. + ui.spacing().item_spacing.x;
+                let label_width = label_width(ui);
                 let others: Vec<&String> = names
                     .iter()
                     .enumerate()
                     .filter(|(j, _)| *j != i)
                     .map(|(_, n)| n)
                     .collect();
-                changed |= name_edit(ui, name, |n| {
+                changed |= name_edit(ui, name, label_width, |n| {
                     check_name(n)?;
                     if others.iter().any(|o| *o == n) {
                         return Err(format!("`{}` is already a variable", n));
@@ -180,7 +184,14 @@ fn variables_edit(
                     preview: scope.as_ref(),
                     assets,
                 };
-                changed |= num_edit(ui, value, &cx);
+                let value_width = ui.available_width() - remove_width;
+                ui.allocate_ui(egui::vec2(value_width, 0.), |ui| {
+                    ui.set_min_width(value_width);
+                    changed |= num_edit(ui, value, &cx);
+                });
+                if ui.small_button("✖").on_hover_text("Remove").clicked() {
+                    remove = Some(i);
+                }
             });
         });
 

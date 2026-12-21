@@ -24,58 +24,61 @@ struct State {
     inspector_rect: egui::Rect,
 }
 
-/// The inspector panel's minimum width in the app
-const INSPECTOR_WIDTH: f32 = 430.;
+/// Width of the sidebar's content at its minimum width in the app
+const SIDEBAR_WIDTH: f32 = 304.;
+const OUTLINE_HEIGHT: f32 = 300.;
 
+/// As in the app's sidebar: the outline above the inspector
 fn editor_ui(ui: &mut egui::Ui, s: &mut State) {
-    ui.horizontal_top(|ui| {
-        ui.allocate_ui(Vec2::new(260., ui.available_height()), |ui| {
-            ui.vertical(|ui| {
-                let vars = Default::default();
-                let mut cx = OutlineCx {
-                    selection: &mut s.selection,
-                    error: None,
-                    scene_variables: &vars,
-                    ops: Vec::new(),
-                };
-                outline(ui, &s.scene, &mut cx);
-                for op in cx.ops {
-                    if let Some(sel) = apply(&mut s.scene.world, op) {
-                        s.selection = sel;
-                    }
-                    s.changed = true;
+    ui.allocate_ui_with_layout(
+        Vec2::new(SIDEBAR_WIDTH, OUTLINE_HEIGHT),
+        egui::Layout::top_down(egui::Align::Min),
+        |ui| {
+            ui.set_width(SIDEBAR_WIDTH);
+            ui.set_height(OUTLINE_HEIGHT);
+            let vars = Default::default();
+            let mut cx = OutlineCx {
+                selection: &mut s.selection,
+                error: None,
+                scene_variables: &vars,
+                ops: Vec::new(),
+            };
+            outline(ui, &s.scene, &mut cx);
+            for op in cx.ops {
+                if let Some(sel) = apply(&mut s.scene.world, op) {
+                    s.selection = sel;
                 }
-            });
-        });
-        ui.separator();
-        // As in the app's inspector panel
-        ui.allocate_ui_with_layout(
-            Vec2::new(INSPECTOR_WIDTH, ui.available_height()),
-            egui::Layout::top_down(egui::Align::Min),
-            |ui| {
-                ui.set_width(INSPECTOR_WIDTH);
-                s.inspector_rect = ui.max_rect();
-                egui::ScrollArea::vertical()
-                    .auto_shrink(false)
-                    .show(ui, |ui| {
-                        s.changed |= inspector(
-                            ui,
-                            &mut s.scene,
-                            &s.selection,
-                            0,
-                            &mut s.assets,
-                            s.view_moved,
-                            &mut s.view_request,
-                        );
-                    });
-            },
-        );
-    });
+                s.changed = true;
+            }
+        },
+    );
+    ui.separator();
+    ui.allocate_ui_with_layout(
+        Vec2::new(SIDEBAR_WIDTH, ui.available_height()),
+        egui::Layout::top_down(egui::Align::Min),
+        |ui| {
+            ui.set_width(SIDEBAR_WIDTH);
+            s.inspector_rect = ui.max_rect();
+            egui::ScrollArea::vertical()
+                .auto_shrink(false)
+                .show(ui, |ui| {
+                    s.changed |= inspector(
+                        ui,
+                        &mut s.scene,
+                        &s.selection,
+                        0,
+                        &mut s.assets,
+                        s.view_moved,
+                        &mut s.view_request,
+                    );
+                });
+        },
+    );
 }
 
 fn harness(scene: Scene, selection: Selection) -> Harness<'static, State> {
     Harness::builder()
-        .with_size(Vec2::new(640., 900.))
+        .with_size(Vec2::new(SIDEBAR_WIDTH + 16., 1600.))
         .wgpu()
         .with_accessibility_check(false)
         .build_ui_state(
@@ -383,4 +386,49 @@ fn adding_from_the_world_menu() {
     assert_eq!(Selection::Hittable(vec![before]), s.selection);
     assert!(s.changed);
     save_preview(&mut h, "added_sphere");
+}
+
+#[test]
+fn sidebar_layout_at_its_narrowest() {
+    // A position's numbers share a row
+    let mut h = harness(Document::default().scene, Selection::Hittable(vec![6]));
+    h.run();
+    let top = h.state().inspector_rect.min.y;
+    let rows: Vec<f32> = h
+        .query_all(egui_kittest::kittest::by().role(egui::accesskit::Role::SpinButton))
+        .map(|n| n.rect().center().y)
+        .filter(|y| *y > top)
+        .take(3)
+        .collect();
+    assert_eq!(3, rows.len());
+    assert!(rows.iter().all(|y| (y - rows[0]).abs() < 1.), "{:?}", rows);
+    save_preview(&mut h, "box_narrow");
+
+    // A repeat's + adds to it
+    let mut h = harness(parse_scene(EXPRESSIONS_SCENE).unwrap(), Selection::Scene);
+    h.run();
+    let mut adds: Vec<_> = h.query_all_by_label("+").collect();
+    adds.sort_by(|a, b| a.rect().min.y.total_cmp(&b.rect().min.y));
+    assert_eq!(2, adds.len());
+    adds[1].click();
+    h.run();
+    h.get_by_label("Box").click();
+    h.run();
+    let s = h.state();
+    match &s.scene.world[0] {
+        Hittable::Repeat(r) => assert!(matches!(r.world.last(), Some(Hittable::Box(_)))),
+        other => panic!("{:?}", other),
+    }
+    assert_eq!(Selection::Hittable(vec![0, 1]), s.selection);
+
+    // Sections collapse
+    let mut h = harness(
+        parse_scene(EXPRESSIONS_SCENE).unwrap(),
+        Selection::Hittable(vec![0, 0]),
+    );
+    h.run();
+    assert!(h.query_by_label("Fuzz").is_some());
+    h.get_by_label("Material").click();
+    h.run();
+    assert!(h.query_by_label("Fuzz").is_none());
 }
